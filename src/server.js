@@ -9,7 +9,16 @@ if (process.env.SEED === 'true') {
   if (added) console.log(`Seeded ${added} sample contacts`)
 }
 
-const server = createApp({ repository }).listen(port, () => {
+const corsOrigins = process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()) : '*'
+const trustProxy = process.env.TRUST_PROXY === undefined ? false : Number.isNaN(Number(process.env.TRUST_PROXY)) ? process.env.TRUST_PROXY : Number(process.env.TRUST_PROXY)
+const app = createApp({
+  repository,
+  corsOrigins,
+  rateLimit: Number(process.env.RATE_LIMIT ?? 120),
+  trustProxy,
+})
+
+const server = app.listen(port, () => {
   console.log(`Contacts API listening on http://localhost:${port}`)
 })
 
