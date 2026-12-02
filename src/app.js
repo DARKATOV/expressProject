@@ -3,6 +3,7 @@ import express from 'express'
 import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
 
+import { docsRouter } from './docs.js'
 import { errorHandler, notFound, sendProblem } from './errors.js'
 import { contactsRouter } from './routes/contacts.js'
 
@@ -28,6 +29,8 @@ export function createApp({ repository, corsOrigins = '*', rateLimit: perMinute 
   app.use(express.json({ limit: '10kb' }))
 
   app.get('/health', (req, res) => res.json({ status: 'ok', uptime: Math.round(process.uptime()) }))
+  app.get('/', (req, res) => res.redirect('/docs/'))
+  app.use(docsRouter())
 
   if (perMinute > 0) {
     app.use(

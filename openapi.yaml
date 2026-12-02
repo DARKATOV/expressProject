@@ -1,0 +1,268 @@
+openapi: 3.1.1
+info:
+  title: Contacts API
+  version: 2.0.0
+  summary: CRUD API for contacts built with Express 5.
+  description: |
+    REST API to store and search contacts, built with **Express 5**, **Zod 4** and SQLite on
+    Node's built-in `node:sqlite` driver.
+
+    - Errors follow [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`).
+    - Requests under `/api` are rate limited per client and report the IETF `RateLimit` headers.
+    - A contact needs a name and at least a phone or an email.
+
+    Source code: [github.com/DARKATOV/expressProject](https://github.com/DARKATOV/expressProject)
+  contact:
+    name: Ato Pérez
+    url: https://atoperez.dev
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:5000
+    description: Local development (npm run dev or docker compose up)
+tags:
+  - name: Contacts
+  - name: System
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      operationId: getHealth
+      responses:
+        '200':
+          description: The API is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, uptime]
+                properties:
+                  status: { type: string, const: ok }
+                  uptime: { type: integer, description: Seconds since the process started., example: 3600 }
+  /api/contacts:
+    get:
+      tags: [Contacts]
+      summary: List contacts
+      description: Paginated list with optional search, favourite filter and sorting.
+      operationId: listContacts
+      parameters:
+        - name: q
+          in: query
+          description: Text searched in name, email, phone and company (case insensitive).
+          schema: { type: string, maxLength: 100 }
+          example: hopper
+        - name: favorite
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, createdAt, updatedAt], default: name }
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: asc }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: A page of contacts.
+          headers:
+            RateLimit: { $ref: '#/components/headers/RateLimit' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contact' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Contacts]
+      summary: Create a contact
+      operationId: createContact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactInput' }
+            example:
+              name: Grace Hopper
+              email: grace@example.com
+              phone: '+1 202 555 0103'
+              company: US Navy
+              favorite: true
+      responses:
+        '201':
+          description: Contact created.
+          headers:
+            Location:
+              description: URL of the new contact.
+              schema: { type: string, example: /api/contacts/3f1c6a2e-8a4b-4c1e-9c62-6d1c0f4b9a10 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/contacts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Contacts]
+      summary: Get a contact
+      operationId: getContact
+      responses:
+        '200':
+          description: The contact.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Contacts]
+      summary: Replace a contact
+      description: Fields left out are reset to their defaults (null or false).
+      operationId: replaceContact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactInput' }
+      responses:
+        '200':
+          description: The updated contact.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Contacts]
+      summary: Update some fields
+      description: Only the fields sent change. The result must still have a phone or an email.
+      operationId: updateContact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactPatch' }
+            example: { favorite: true }
+      responses:
+        '200':
+          description: The updated contact.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Contacts]
+      summary: Delete a contact
+      operationId: deleteContact
+      responses:
+        '204': { description: Deleted. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  schemas:
+    ContactInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: A name and at least a phone or an email. Empty strings are stored as null.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Grace Hopper }
+        email: { type: [string, 'null'], format: email, maxLength: 254, example: grace@example.com }
+        phone: { type: [string, 'null'], pattern: '^\+?[0-9][0-9 ()-]{2,19}$', example: '+1 202 555 0103' }
+        company: { type: [string, 'null'], maxLength: 100, example: US Navy }
+        notes: { type: [string, 'null'], maxLength: 1000, example: COBOL }
+        favorite: { type: boolean, default: false }
+    ContactPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/ContactInput/properties/name' }
+        email: { $ref: '#/components/schemas/ContactInput/properties/email' }
+        phone: { $ref: '#/components/schemas/ContactInput/properties/phone' }
+        company: { $ref: '#/components/schemas/ContactInput/properties/company' }
+        notes: { $ref: '#/components/schemas/ContactInput/properties/notes' }
+        favorite: { type: boolean }
+    Contact:
+      allOf:
+        - $ref: '#/components/schemas/ContactInput'
+        - type: object
+          required: [id, name, email, phone, company, notes, favorite, createdAt, updatedAt]
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    ContactEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/Contact' }
+    PageMeta:
+      type: object
+      required: [page, limit, total, pages]
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 6 }
+        pages: { type: integer, example: 1 }
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details.
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: about:blank }
+        title: { type: string, example: Validation failed }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: The request contains invalid fields. }
+        instance: { type: string, example: /api/contacts }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: [string, 'null'], example: email }
+              message: { type: string, example: Invalid email }
+  headers:
+    RateLimit:
+      description: Remaining quota (IETF draft 8), e.g. `"120-in-1min"; r=119; t=60`.
+      schema: { type: string }
+  responses:
+    ValidationError:
+      description: Invalid parameters or body, or malformed JSON.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: The contact does not exist.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Not Found, status: 404, detail: Contact not found }
+    PayloadTooLarge:
+      description: The body is larger than 10 kB.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Rate limit exceeded.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
