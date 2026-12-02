@@ -30,7 +30,6 @@ export function sendProblem(res, status, { title, detail, ...extra }) {
 
 /** Final error handler: every failure becomes application/problem+json. */
 // Express recognises error handlers by their four parameters.
-// eslint-disable-next-line no-unused-vars
 export function errorHandler(error, req, res, next) {
   if (error instanceof ZodError) {
     return sendProblem(res, 400, {
