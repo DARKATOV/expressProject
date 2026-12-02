@@ -7,3 +7,4 @@ tests
 *.md
 Dockerfile
 compose.yaml
+screenshots
